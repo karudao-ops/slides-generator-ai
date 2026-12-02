@@ -5,6 +5,7 @@ import {
   ArrowUp,
   ArrowDown,
   Plus,
+  Copy,
   Trash2,
   Sparkles,
   Loader2,
@@ -16,17 +17,24 @@ import {
   ChevronDown,
   ChevronUp,
   ScanText,
+  Eye,
+  EyeOff,
 } from "lucide-react";
-import type { SlideItem } from "@/types/slides";
+import SlidePreview from "@/components/SlidePreview";
+import type { SlideItem, SlideTheme } from "@/types/slides";
 
 interface SlideEditorCardProps {
   slide: SlideItem;
   index: number;
   totalSlides: number;
+  theme: SlideTheme;
+  isHybridTemplateMode: boolean;
+  showPreviewGlobal: boolean;
   isRewriting: boolean;
   onChange: (updated: SlideItem) => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
+  onDuplicate: () => void;
   onAddBelow: () => void;
   onDelete: () => void;
   onRewriteWithAI: (instruction: string) => Promise<void>;
@@ -43,10 +51,14 @@ export default function SlideEditorCard({
   slide,
   index,
   totalSlides,
+  theme,
+  isHybridTemplateMode,
+  showPreviewGlobal,
   isRewriting,
   onChange,
   onMoveUp,
   onMoveDown,
+  onDuplicate,
   onAddBelow,
   onDelete,
   onRewriteWithAI,
@@ -54,6 +66,9 @@ export default function SlideEditorCard({
   const [showAIPanel, setShowAIPanel] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
   const [showNotes, setShowNotes] = useState(Boolean(slide.speakerNotes?.trim()));
+  const [localPreviewOverride, setLocalPreviewOverride] = useState<boolean | null>(null);
+
+  const showPreview = localPreviewOverride !== null ? localPreviewOverride : showPreviewGlobal;
 
   const bullets = slide.bullets || [];
   const ocrImages = slide.ocrImages || [];
@@ -105,6 +120,12 @@ export default function SlideEditorCard({
             Slide {index + 1}
           </span>
 
+          {!isHybridTemplateMode && index === 0 && totalSlides > 1 && (
+            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-900 text-white text-xs font-medium">
+              Capa
+            </span>
+          )}
+
           {typeof slide.sourceSlideIndex === "number" ? (
             <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-200 text-slate-700 text-xs font-medium">
               PPTX original #{slide.sourceSlideIndex}
@@ -150,10 +171,11 @@ export default function SlideEditorCard({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => setShowAIPanel((prev) => !prev)}
+            aria-expanded={showAIPanel}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition border ${
               showAIPanel
                 ? "bg-blue-600 text-white border-blue-600"
@@ -163,6 +185,31 @@ export default function SlideEditorCard({
           >
             <Sparkles size={13} />
             IA neste slide
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLocalPreviewOverride(!showPreview)}
+            aria-pressed={showPreview}
+            aria-label={showPreview ? `Ocultar prévia do slide ${index + 1}` : `Mostrar prévia do slide ${index + 1}`}
+            title={showPreview ? "Ocultar prévia 16:9" : "Mostrar prévia 16:9"}
+            className={`p-1.5 rounded-lg transition ${
+              showPreview
+                ? "text-blue-700 bg-blue-50 hover:bg-blue-100"
+                : "text-slate-600 hover:bg-slate-200"
+            }`}
+          >
+            {showPreview ? <Eye size={15} /> : <EyeOff size={15} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onDuplicate}
+            aria-label={`Duplicar slide ${index + 1}`}
+            title="Duplicar slide"
+            className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-200 transition"
+          >
+            <Copy size={15} />
           </button>
 
           <button
@@ -291,7 +338,7 @@ export default function SlideEditorCard({
                     {img.classification}
                   </span>
                 </div>
-                <span className="text-[11px] text-slate-500">
+                <span className="text-[11px] text-slate-600">
                   {img.replaceWithText
                     ? "Remover imagem e substituir por texto"
                     : "Manter imagem original no slide"}
@@ -302,99 +349,132 @@ export default function SlideEditorCard({
         </div>
       )}
 
-      {/* Editable fields */}
-      <div className="p-4 space-y-4">
-        <div>
-          <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
-            Título do Slide
-          </label>
-          <input
-            type="text"
-            value={slide.title}
-            onChange={(e) => onChange({ ...slide, title: e.target.value })}
-            placeholder="Título do slide"
-            className="w-full px-3 py-2 text-base font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-          />
-        </div>
-
-        <div>
-          <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
-            Texto / Parágrafo Principal
-          </label>
-          <textarea
-            rows={2}
-            value={slide.content || ""}
-            onChange={(e) => onChange({ ...slide, content: e.target.value })}
-            placeholder="Opcional: parágrafo introdutório ou explicação curta..."
-            className="w-full px-3 py-2 text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
-          />
-        </div>
-
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Tópicos (Bullets)
-            </label>
-            <button
-              type="button"
-              onClick={handleAddBullet}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
+      {/* Editable fields + optional live 16:9 preview */}
+      <div
+        className={`p-4 gap-5 ${
+          showPreview ? "grid grid-cols-1 lg:grid-cols-[1fr_340px] items-start" : "space-y-4"
+        }`}
+      >
+        <div className="space-y-4 min-w-0">
+          <div>
+            <label
+              htmlFor={`slide-title-${slide.id}`}
+              className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1"
             >
-              <Plus size={13} /> Adicionar tópico
-            </button>
+              Título do Slide
+            </label>
+            <input
+              id={`slide-title-${slide.id}`}
+              type="text"
+              value={slide.title}
+              onChange={(e) => onChange({ ...slide, title: e.target.value })}
+              placeholder="Título do slide"
+              className="w-full px-3 py-2 text-base font-semibold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
           </div>
 
-          {bullets.length === 0 ? (
-            <p className="text-xs text-slate-400 italic">Nenhum tópico neste slide.</p>
-          ) : (
-            <div className="space-y-2">
-              {bullets.map((bullet, bIdx) => (
-                <div key={bIdx} className="flex items-center gap-2">
-                  <span className="text-slate-400 font-bold select-none">•</span>
-                  <input
-                    type="text"
-                    value={bullet}
-                    onChange={(e) => handleBulletChange(bIdx, e.target.value)}
-                    placeholder={`Tópico ${bIdx + 1}`}
-                    className="flex-1 px-3 py-1.5 text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveBullet(bIdx)}
-                    aria-label={`Remover tópico ${bIdx + 1}`}
-                    className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                  >
-                    <X size={14} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Collapsible speaker notes */}
-        <div className="pt-1 border-t border-slate-100">
-          <button
-            type="button"
-            onClick={() => setShowNotes((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800 transition"
-          >
-            <StickyNote size={13} />
-            Notas do apresentador
-            {slide.speakerNotes?.trim() ? " (preenchidas)" : ""}
-            {showNotes ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-          </button>
-
-          {showNotes && (
+          <div>
+            <label
+              htmlFor={`slide-content-${slide.id}`}
+              className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1"
+            >
+              Texto / Parágrafo Principal
+            </label>
             <textarea
+              id={`slide-content-${slide.id}`}
               rows={2}
-              value={slide.speakerNotes || ""}
-              onChange={(e) => onChange({ ...slide, speakerNotes: e.target.value })}
-              placeholder="Anotações de fala para este slide..."
-              className="mt-2 w-full px-3 py-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+              value={slide.content || ""}
+              onChange={(e) => onChange({ ...slide, content: e.target.value })}
+              placeholder="Opcional: parágrafo introdutório ou subtítulo..."
+              className="w-full px-3 py-2 text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
             />
-          )}
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Tópicos (Bullets)
+              </span>
+              <button
+                type="button"
+                onClick={handleAddBullet}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
+              >
+                <Plus size={13} /> Adicionar tópico
+              </button>
+            </div>
+
+            {bullets.length === 0 ? (
+              <p className="text-xs text-slate-500 italic">Nenhum tópico neste slide.</p>
+            ) : (
+              <div className="space-y-2">
+                {bullets.map((bullet, bIdx) => (
+                  <div key={bIdx} className="flex items-center gap-2">
+                    <span className="text-slate-400 font-bold select-none">•</span>
+                    <input
+                      type="text"
+                      aria-label={`Tópico ${bIdx + 1} do slide ${index + 1}`}
+                      value={bullet}
+                      onChange={(e) => handleBulletChange(bIdx, e.target.value)}
+                      placeholder={`Tópico ${bIdx + 1}`}
+                      className="flex-1 px-3 py-1.5 text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveBullet(bIdx)}
+                      aria-label={`Remover tópico ${bIdx + 1}`}
+                      className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Collapsible speaker notes */}
+          <div className="pt-1 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowNotes((prev) => !prev)}
+              aria-expanded={showNotes}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 transition"
+            >
+              <StickyNote size={13} />
+              Notas do apresentador
+              {slide.speakerNotes?.trim() ? " (preenchidas)" : ""}
+              {showNotes ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            </button>
+
+            {showNotes && (
+              <textarea
+                rows={2}
+                aria-label={`Notas do apresentador do slide ${index + 1}`}
+                value={slide.speakerNotes || ""}
+                onChange={(e) => onChange({ ...slide, speakerNotes: e.target.value })}
+                placeholder="Anotações de fala para este slide..."
+                className="mt-2 w-full px-3 py-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 resize-y"
+              />
+            )}
+          </div>
         </div>
+
+        {/* Live 16:9 Slide Preview */}
+        {showPreview && (
+          <div className="space-y-1.5 lg:sticky lg:top-4">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Prévia 16:9
+            </p>
+            <SlidePreview
+              slide={slide}
+              index={index}
+              totalSlides={totalSlides}
+              theme={theme}
+              isHybridTemplateMode={isHybridTemplateMode}
+            />
+          </div>
+        )}
       </div>
     </article>
   );

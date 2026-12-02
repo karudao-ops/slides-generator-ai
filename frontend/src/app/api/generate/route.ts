@@ -1,7 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { generateJSONWithAI, parseAIJsonResponse } from "@/lib/ai-client";
+import { checkRateLimit } from "@/lib/request-guard";
 import type { AIProvider, SlideItem } from "@/types/slides";
+
+const PROMPT_ONLY_SYSTEM_PROMPT = `Você é um especialista em design educacional e criação de apresentações profissionais.
+Sua tarefa é criar um roteiro completo e estruturado de apresentação de slides a partir apenas do tema/instrução fornecida pelo usuário.
+
+REGRAS:
+1. Siga fielmente o tema, público-alvo, quantidade de slides e estilo pedidos pelo usuário (se não especificado, crie entre 6 e 8 slides bem distribuídos).
+2. O Slide 1 deve ser uma CAPA forte (título principal marcante + subtítulo curto no campo "content", com "bullets": []).
+3. Nos slides de conteúdo, seja didático, direto e evite excesso de texto (3 a 4 tópicos curtos por slide ou 1 parágrafo objetivo).
+4. Inclua um slide final de conclusão, resumo prático ou próximos passos.
+5. Para cada slide, inclua "speakerNotes" úteis para o apresentador e "imageSearchTerm" (termo em inglês).
+6. A saída DEVE ser estritamente JSON puro no formato abaixo, sem texto fora do JSON.
+
+FORMATO DE SAÍDA ESPERADO (JSON Object):
+{
+  "slides": [
+    {
+      "title": "Título do Slide",
+      "content": "Subtítulo ou parágrafo curto...",
+      "bullets": ["tópico 1", "tópico 2", "tópico 3"],
+      "imageSearchTerm": "english image search term",
+      "speakerNotes": "Notas de fala do apresentador"
+    }
+  ]
+}`;
 
 const DOCUMENT_SYSTEM_PROMPT = `Você é um especialista em design educacional e automação de apresentações.
 Sua tarefa é receber um texto extraído de um documento bruto (PDF, PPTX, DOCX, TXT) e transformá-lo em um roteiro de apresentação de slides, dividindo e reescrevendo o conteúdo de forma didática, clara, moderna e envolvente.
@@ -69,6 +94,14 @@ function normalizeBullets(bullets: unknown): string[] {
 
 export async function POST(req: NextRequest) {
   try {
+    const rate = checkRateLimit(req, "ai-generate", 30, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Limite temporário de gerações atingido. Aguarde ${rate.retryAfterSec}s e tente novamente.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+      );
+    }
+
     const body = await req.json();
     const {
       text,
@@ -87,9 +120,15 @@ export async function POST(req: NextRequest) {
     };
 
     const isPptxRewrite = Array.isArray(existingSlides) && existingSlides.length > 0;
+    const trimmedText = (text || "").trim();
+    const trimmedPrompt = (userInstruction || "").trim();
+    const isPromptOnly = !isPptxRewrite && !trimmedText && trimmedPrompt.length >= 3;
 
-    if (!isPptxRewrite && !text) {
-      return NextResponse.json({ error: "O texto base ou os slides são obrigatórios." }, { status: 400 });
+    if (!isPptxRewrite && !trimmedText && !isPromptOnly) {
+      return NextResponse.json(
+        { error: "Envie um arquivo ou descreva um tema/prompt (mínimo 3 caracteres) para gerar os slides." },
+        { status: 400 }
+      );
     }
 
     let systemPrompt = DOCUMENT_SYSTEM_PROMPT;
@@ -107,15 +146,18 @@ export async function POST(req: NextRequest) {
       }));
 
       const instruction =
-        userInstruction?.trim() ||
+        trimmedPrompt ||
         "Melhore a clareza, a didática e a objetividade de todos os slides mantendo o sentido original e preservando os slides com imagens, tabelas e gráficos.";
 
       userPrompt = `INSTRUÇÃO DO USUÁRIO:\n${instruction}\n\nSLIDES ATUAIS (JSON):\n${JSON.stringify(compactSlides, null, 2)}`;
+    } else if (isPromptOnly) {
+      systemPrompt = PROMPT_ONLY_SYSTEM_PROMPT;
+      userPrompt = `Crie uma apresentação completa em português seguindo exatamente esta solicitação do usuário:\n\n${trimmedPrompt}`;
     } else {
-      const instructionBlock = userInstruction?.trim()
-        ? `\nINSTRUÇÕES ADICIONAIS DO USUÁRIO (SIGA COM PRIORIDADE):\n${userInstruction.trim()}\n`
+      const instructionBlock = trimmedPrompt
+        ? `\nINSTRUÇÕES ADICIONAIS DO USUÁRIO (SIGA COM PRIORIDADE):\n${trimmedPrompt}\n`
         : "";
-      userPrompt = `Por favor, transforme o seguinte texto no formato JSON de slides. Tema/Intenção opcional do autor: ${theme || "Nenhum"}${instructionBlock}\nTEXTO BRUTO:\n${(text || "").substring(0, 50000)}`;
+      userPrompt = `Por favor, transforme o seguinte texto no formato JSON de slides. Tema/Intenção opcional do autor: ${theme || "Nenhum"}${instructionBlock}\nTEXTO BRUTO:\n${trimmedText.substring(0, 50000)}`;
     }
 
     const aiResult = await generateJSONWithAI({

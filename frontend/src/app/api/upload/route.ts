@@ -10,6 +10,7 @@ import {
   type PptxImageCandidate,
   type StandaloneImageInput,
 } from "@/lib/ocr-service";
+import { checkRateLimit, validateUploadFiles } from "@/lib/request-guard";
 import type { AIProvider, SlideImageOcrItem, SlideItem } from "@/types/slides";
 
 const IMAGE_EXTENSIONS: Record<string, string> = {
@@ -70,8 +71,9 @@ export async function POST(req: NextRequest) {
     const files: File[] =
       rawFiles.length > 0 ? rawFiles : singleFile instanceof File ? [singleFile] : [];
 
-    if (files.length === 0) {
-      return NextResponse.json({ error: "Nenhum arquivo enviado." }, { status: 400 });
+    const validation = validateUploadFiles(files);
+    if (!validation.ok) {
+      return NextResponse.json({ error: validation.error }, { status: validation.status });
     }
 
     const provider = ((formData.get("provider") as string) || "auto") as AIProvider;
@@ -80,6 +82,13 @@ export async function POST(req: NextRequest) {
     // Case 1: Standalone image(s) (1 or multiple)
     const allImages = files.every((f) => detectImageMime(f) !== null);
     if (allImages) {
+      const rate = checkRateLimit(req, "upload-ocr", 25, 10 * 60 * 1000);
+      if (!rate.allowed) {
+        return NextResponse.json(
+          { error: `Muitas requisições de OCR. Aguarde ${rate.retryAfterSec}s e tente novamente.` },
+          { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+        );
+      }
       const imageInputs: StandaloneImageInput[] = await Promise.all(
         files.map(async (f) => ({
           name: f.name,
@@ -166,8 +175,15 @@ export async function POST(req: NextRequest) {
 
             const candidates = Array.from(candidateByMedia.values());
             analyzedImages = candidates.length;
-            const ocrById =
-              candidates.length > 0 ? await analyzePptxImagesWithOCR(candidates, provider) : new Map();
+            let ocrById = new Map<string, Awaited<ReturnType<typeof analyzePptxImagesWithOCR>> extends Map<string, infer V> ? V : never>();
+            if (candidates.length > 0) {
+              const rate = checkRateLimit(req, "upload-ocr", 25, 10 * 60 * 1000);
+              if (rate.allowed) {
+                ocrById = await analyzePptxImagesWithOCR(candidates, provider);
+              } else {
+                ocrSummary = `Limite temporário de OCR atingido (aguarde ${rate.retryAfterSec}s). Os slides originais foram carregados normalmente sem OCR.`;
+              }
+            }
 
             // Map results back to each slide
             const inventoryBySlide = new Map<string, typeof inventory>();
@@ -292,6 +308,13 @@ export async function POST(req: NextRequest) {
 
       const meaningfulLength = extractedText.replace(/\s+/g, "").length;
       if (meaningfulLength < SCANNED_PDF_MIN_CHARS) {
+        const rate = checkRateLimit(req, "upload-ocr", 25, 10 * 60 * 1000);
+        if (!rate.allowed) {
+          return NextResponse.json(
+            { error: `Muitas requisições de OCR. Aguarde ${rate.retryAfterSec}s e tente novamente.` },
+            { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+          );
+        }
         const ocrText = await extractTextFromScannedPdf(buffer, provider);
         if (ocrText) {
           extractedText = ocrText;

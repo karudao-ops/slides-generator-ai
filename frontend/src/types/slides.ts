@@ -1,5 +1,7 @@
 export type AIProvider = "auto" | "gemini" | "openai";
 
+export type SlideTheme = "modern" | "classic" | "dark" | "emerald";
+
 export interface SlideMediaInfo {
   images: number;
   tables: number;

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateJSONWithAI, parseAIJsonResponse } from "@/lib/ai-client";
+import { checkRateLimit } from "@/lib/request-guard";
 import type { AIProvider, SlideItem } from "@/types/slides";
 
 const REWRITE_SLIDE_SYSTEM_PROMPT = `Você é um especialista em design instrucional e edição de slides PowerPoint.
@@ -28,6 +29,14 @@ interface RewrittenSlidePayload {
 
 export async function POST(req: NextRequest) {
   try {
+    const rate = checkRateLimit(req, "ai-rewrite", 40, 10 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Limite temporário de reescritas atingido. Aguarde ${rate.retryAfterSec}s e tente novamente.` },
+        { status: 429, headers: { "Retry-After": String(rate.retryAfterSec) } }
+      );
+    }
+
     const body = await req.json();
     const {
       slide,
