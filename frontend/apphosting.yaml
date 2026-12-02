@@ -1,0 +1,14 @@
+# Firebase App Hosting configuration for Slides Generator AI (Next.js)
+# Root directory in GitHub repo: frontend
+
+runConfig:
+  cpu: 1
+  memoryMiB: 1024
+  concurrency: 40
+  maxInstances: 4
+
+env:
+  - variable: GEMINI_API_KEY
+    secret: GEMINI_API_KEY
+    availability:
+      - RUNTIME
