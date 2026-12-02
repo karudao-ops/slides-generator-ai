@@ -3,6 +3,9 @@ import { generateJSONWithAI, parseAIJsonResponse } from "@/lib/ai-client";
 import { checkRateLimit } from "@/lib/request-guard";
 import type { AIProvider, SlideItem } from "@/types/slides";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 const REWRITE_SLIDE_SYSTEM_PROMPT = `Você é um especialista em design instrucional e edição de slides PowerPoint.
 Sua tarefa é reescrever UM ÚNICO slide de acordo com a instrução do usuário.
 

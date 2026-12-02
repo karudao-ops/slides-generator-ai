@@ -13,6 +13,9 @@ import {
 import { checkRateLimit, validateUploadFiles } from "@/lib/request-guard";
 import type { AIProvider, SlideImageOcrItem, SlideItem } from "@/types/slides";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 const IMAGE_EXTENSIONS: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",

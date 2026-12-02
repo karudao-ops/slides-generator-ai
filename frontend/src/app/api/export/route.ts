@@ -5,6 +5,9 @@ import { loadPptxTemplate } from "@/lib/pptx-store";
 import { MAX_UPLOAD_BYTES, formatBytesMB } from "@/lib/request-guard";
 import type { SlideItem, SlideTheme } from "@/types/slides";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 interface ThemePalette {
   bg: string;
   coverBg: string;

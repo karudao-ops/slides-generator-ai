@@ -4,6 +4,9 @@ import { generateJSONWithAI, parseAIJsonResponse } from "@/lib/ai-client";
 import { checkRateLimit } from "@/lib/request-guard";
 import type { AIProvider, SlideItem } from "@/types/slides";
 
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
 const PROMPT_ONLY_SYSTEM_PROMPT = `Você é um especialista em design educacional e criação de apresentações profissionais.
 Sua tarefa é criar um roteiro completo e estruturado de apresentação de slides a partir apenas do tema/instrução fornecida pelo usuário.
 

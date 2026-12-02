@@ -95,6 +95,29 @@ function formatMB(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+async function readApiJson<T extends { success?: boolean; error?: string }>(
+  res: Response,
+  fallbackError: string
+): Promise<T> {
+  if (res.status === 413) {
+    throw new Error(
+      "O arquivo enviado excede o limite de tamanho aceito pelo servidor (na Vercel o limite é ~4,5 MB por requisição). Reduza/comprima as imagens do arquivo ou use menos imagens por vez."
+    );
+  }
+  if (res.status === 504) {
+    throw new Error(
+      "O processamento com IA demorou mais que o limite do servidor. Tente novamente com um documento menor ou menos imagens."
+    );
+  }
+
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(res.ok ? fallbackError : `${fallbackError} (HTTP ${res.status})`);
+  }
+}
+
 export default function Home() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [files, setFiles] = useState<File[]>([]);
@@ -267,7 +290,10 @@ export default function Home() {
             provider,
           }),
         });
-        const aiData = await aiRes.json();
+        const aiData = await readApiJson<{ success?: boolean; error?: string; slides: SlideItem[]; provider?: string }>(
+          aiRes,
+          "Erro ao gerar slides pelo prompt."
+        );
         if (!aiRes.ok || !aiData.success) {
           throw new Error(aiData.error || "Erro ao gerar slides pelo prompt.");
         }
@@ -307,7 +333,16 @@ export default function Home() {
       formData.append("enablePptxOcr", enablePptxOcr ? "true" : "false");
 
       const uploadRes = await fetch("/api/upload", { method: "POST", body: formData });
-      const uploadData = await uploadRes.json();
+      const uploadData = await readApiJson<{
+        success?: boolean;
+        error?: string;
+        fileName?: string;
+        ocrSummary?: string;
+        isPptx?: boolean;
+        templateId?: string;
+        slides?: SlideItem[];
+        extractedText?: string;
+      }>(uploadRes, "Falha ao processar o arquivo.");
 
       if (!uploadRes.ok || !uploadData.success) {
         throw new Error(uploadData.error || "Falha ao processar o arquivo.");
@@ -344,7 +379,10 @@ export default function Home() {
             provider,
           }),
         });
-        const aiData = await aiRes.json();
+        const aiData = await readApiJson<{ success?: boolean; error?: string; slides: SlideItem[]; provider?: string }>(
+          aiRes,
+          "Erro ao reescrever com IA."
+        );
         if (!aiRes.ok || !aiData.success) {
           throw new Error(aiData.error || "Erro ao reescrever com IA.");
         }
@@ -373,7 +411,10 @@ export default function Home() {
           provider,
         }),
       });
-      const aiData = await aiRes.json();
+      const aiData = await readApiJson<{ success?: boolean; error?: string; slides: SlideItem[]; provider?: string }>(
+        aiRes,
+        "Erro ao gerar roteiro com IA."
+      );
       if (!aiRes.ok || !aiData.success) {
         throw new Error(aiData.error || "Erro ao gerar roteiro com IA.");
       }
@@ -408,7 +449,10 @@ export default function Home() {
           provider,
         }),
       });
-      const data = await res.json();
+      const data = await readApiJson<{ success?: boolean; error?: string; slides: SlideItem[]; provider?: string }>(
+        res,
+        "Erro ao reescrever apresentação."
+      );
       if (!res.ok || !data.success) throw new Error(data.error || "Erro ao reescrever apresentação.");
 
       pushUndoSnapshot(slides);
@@ -444,7 +488,10 @@ export default function Home() {
           provider,
         }),
       });
-      const data = await res.json();
+      const data = await readApiJson<{ success?: boolean; error?: string; slide: SlideItem; provider?: string }>(
+        res,
+        "Erro ao reescrever slide."
+      );
       if (!res.ok || !data.success) throw new Error(data.error || "Erro ao reescrever slide.");
 
       pushUndoSnapshot(slides);
@@ -556,6 +603,11 @@ export default function Home() {
       }
 
       if (!res.ok) {
+        if (res.status === 413) {
+          throw new Error(
+            "O arquivo .pptx original excede o limite de upload do servidor (~4,5 MB na Vercel). Use a opção 'Recriar do zero com tema do app' ou reduza o tamanho do PPTX."
+          );
+        }
         const errData = await res.json().catch(() => null);
         throw new Error(errData?.error || "Erro ao gerar o arquivo PPTX.");
       }
